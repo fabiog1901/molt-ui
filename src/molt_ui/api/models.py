@@ -6,9 +6,10 @@ application state belong in core.models, so the core never imports the API.
 
 from collections.abc import Mapping
 import os
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, model_validator
 
 from molt_ui.core.errors import MoltError
 from molt_ui.core.models import CommandSpec, OptionSpec
@@ -114,6 +115,38 @@ class StartCommand(FrontendModel):
     help_only: bool = False
     # Accepted for existing clients; source selection only controls frontend fields.
     source_kind: str | None = None
+
+
+IDENTIFIER = r"^[A-Za-z_][A-Za-z0-9_$]*$"
+
+
+class PartitionPlanRequest(FrontendModel):
+    """Facts about a partitioned PostgreSQL table and the MOLT worker; no connection details."""
+
+    schema_name: str = Field(default="public", pattern=IDENTIFIER, max_length=63)
+    parent: str = Field(pattern=IDENTIFIER, max_length=63)
+    partition_count: int = Field(default=0, ge=0, le=100_000)
+    partition_names: list[str] = Field(default_factory=list, max_length=100_000)
+    total_size_gib: float = Field(default=0, ge=0)
+    largest_partition_gib: float = Field(default=0, ge=0)
+    first_pk_type: str = Field(default="", max_length=64)
+    parent_has_stats: bool = False
+    worker_vcpus: int = Field(default=16, ge=1, le=1024)
+    worker_memory_gib: float = Field(default=64, gt=0)
+    flush_size_mib: int = Field(default=128, ge=1, le=4096)
+    table_concurrency: int | None = Field(default=None, ge=1, le=256)
+    export_concurrency: int | None = Field(default=None, ge=1, le=256)
+    bucket_path: str = Field(default="s3://<bucket>/<prefix>/", max_length=1024)
+    transforms_file: str = Field(default="transforms.json", max_length=1024)
+    completed_partitions: list[str] = Field(default_factory=list, max_length=100_000)
+
+    @model_validator(mode="after")
+    def partitions_known(self):
+        if not self.partition_count and not self.partition_names:
+            raise ValueError("Enter the number of partitions or their names.")
+        if any(not re.match(IDENTIFIER, name) for name in self.partition_names + self.completed_partitions):
+            raise ValueError("Partition names must be plain identifiers (letters, digits, underscore).")
+        return self
 
 
 class OptionChoice(FrontendModel):

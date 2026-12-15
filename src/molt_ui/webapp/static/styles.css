@@ -243,3 +243,24 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 
 @media (max-width: 600px) { .history-open .navbar-status { display: none; } }
 @media (max-width: 600px) { .app-workspace { --history-drawer-width: min(300px, calc(100vw - 112px)); } .breadcrumb-parent, .breadcrumb-separator { display: none; } .history-open .navbar-breadcrumbs { display: none; } }
+
+.planner-dialog { width: min(52rem, 96vw); color: inherit; background: #20232a; border: 1px solid #666e80; border-radius: .75rem; padding: 1.25rem; max-height: 92dvh; overflow: auto; }
+.planner-dialog::backdrop { background: #080b12bb; backdrop-filter: blur(4px); }
+.planner-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .6rem 1rem; margin: .75rem 0; }
+.planner-form label { display: flex; flex-direction: column; gap: .25rem; }
+.planner-form .check-label { flex-direction: row; align-items: center; }
+.planner-more, .planner-actions { grid-column: 1 / -1; }
+.planner-more label { margin-top: .5rem; }
+.planner-actions { display: flex; align-items: center; gap: .75rem; margin-top: .5rem; }
+.planner-results { border-top: 1px solid #666e80; padding-top: .75rem; }
+.planner-strategy { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.planner-reasons { margin: .5rem 0; padding-left: 1.25rem; }
+.planner-checks { list-style: none; padding: 0; display: grid; gap: .4rem; }
+.planner-checks li { display: flex; flex-direction: column; gap: .15rem; padding: .5rem .75rem; border-left: 3px solid #666e80; background: #2a2e37; border-radius: .25rem; }
+.planner-checks li.pass { border-left-color: #4caf7a; }
+.planner-checks li.warn { border-left-color: #e0a040; }
+.planner-checks li.fail { border-left-color: #e05a50; }
+.planner-artifact { margin-top: .75rem; }
+.artifact-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.artifact-heading h3 { margin: 0; font-size: 1rem; }
+.planner-artifact pre { white-space: pre-wrap; word-break: break-all; background: #15171c; padding: .75rem; border-radius: .4rem; max-height: 20rem; overflow: auto; }

@@ -17,6 +17,7 @@ Configure migrations, follow progress, and inspect results in your browser.
 - Review past jobs and reconstruct their table summaries.
 - Re-run saved commands with editable settings.
 - Import existing log files for review.
+- Plan loads for PostgreSQL partitioned tables: load mode, sizing, transformations file, commands, and pre-check SQL.
 - Automatically update available options when Molt changes.
 
 ## Get started
@@ -153,6 +154,32 @@ the database when switching from an older schema, or choose a fresh
 Select **Review logs** in the web app to import an existing log file. For a quick
 tour without running a migration, select **Review logs → Load sample log**.
 Imported logs use the same table statistics and output views as live runs.
+
+## Plan partitioned tables
+
+Select **Plan partitions** to plan a load for a PostgreSQL declaratively partitioned
+table before you configure the run. Enter the table, its partition count and sizes,
+the type of the first primary-key column, and the CPU and memory of the machine that
+runs Molt. The planner never connects to a database.
+
+The plan includes:
+
+- **Load mode:** per-partition mode for a modest number of large partitions, so each
+  partition imports as soon as it finishes exporting, or `--flatten-partitioned-tables`
+  for many small partitions, with the reasons for the choice.
+- **Sizing:** table and export concurrency that stay within the worker's vCPU and half
+  its memory, and whether the largest partition fits in one IMPORT job at the chosen
+  `--flush-size`. Memory estimates come from calibration runs; confirm them with the
+  generated export-only calibration command on your own worker.
+- **Generated files and commands:** a single-rule transformations file that maps every
+  partition to one target table, calibration and full-load commands, and, when you list
+  partitions that already finished, a recovery command for a new run over the rest.
+- **Pre-check SQL** to run yourself on the PostgreSQL source (partition and parent
+  statistics, filter match, largest partitions) and the CockroachDB target (version,
+  row-count validation setting, empty target, unfinished IMPORT jobs).
+
+Select **Use in a new run** to open the wizard with the planned fetch options filled in.
+Connection details stay in the wizard and are never sent to the planner.
 
 ## Command catalog
 

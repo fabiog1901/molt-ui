@@ -11,17 +11,19 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from molt_ui.api.models import CommandDefinition, StartCommand
+from molt_ui.api.models import CommandDefinition, PartitionPlanRequest, StartCommand
 from molt_ui.bootstrap import create_service
 from molt_ui.core.errors import MoltError, RunConflict
 from molt_ui.core.models import (
     CommandPlan,
     CommandResult,
     HistoryOutput,
+    PartitionPlan,
     RunRecord,
     RunSnapshot,
     TableLogs,
 )
+from molt_ui.core.partitions import plan_partitions
 from molt_ui.core.service import MoltService
 from molt_ui.file_picker import choose_file
 
@@ -258,6 +260,15 @@ def history_metrics(
         return service.get_history_metrics(record_id, after)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Run record not found.") from exc
+
+
+@app.post("/api/partition-plan")
+def partition_plan(body: PartitionPlanRequest) -> PartitionPlan:
+    """Plan a partitioned-table load from facts the user enters; never connects to a database."""
+    return plan_partitions(
+        schema=body.schema_name,
+        **body.model_dump(exclude={"schema_name"}),
+    )
 
 
 @app.get("/", include_in_schema=False)

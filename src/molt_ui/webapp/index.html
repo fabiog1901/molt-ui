@@ -20,6 +20,7 @@
           <nav class="sidebar-actions" aria-label="Job actions">
             <button type="button" id="new-job" :class="{stop: running}" @click="running ? stop() : openWizard()" :disabled="busy || (!running && !commands.length)" :aria-label="running ? 'Stop job' : 'New Run'" :title="running ? 'Stop job' : 'New Run'"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path :d="running ? 'M5 5h14v14H5z' : 'M12 5v14M5 12h14'"></path></svg><span class="sidebar-label" x-text="running ? 'Stop' : 'New Run'">New Run</span></button>
             <button type="button" class="secondary" id="review-logs" @click="$refs.importer.showModal()" :disabled="running || busy" aria-label="Review logs" title="Review logs"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h6"></path></svg><span class="sidebar-label">Review logs</span></button>
+            <button type="button" class="secondary" id="plan-partitions" @click="openPlanner()" :disabled="busy" aria-label="Plan partitioned table" title="Plan a load for a partitioned table"><svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 5h16M4 12h7M4 19h7M15 12h5M15 19h5"></path></svg><span class="sidebar-label">Plan partitions</span></button>
           </nav>
           <div class="sidebar-heading" x-show="historyOpen"><h2 id="history-heading">History</h2><div class="history-actions"><button type="button" class="secondary clear-history" id="clear-history" @click="clearHistory" :disabled="running || busy || historyBusy || !history.length" aria-label="Clear saved history" title="Delete all saved job records">Clear</button><button type="button" class="secondary icon-button" @click="refreshHistory" :disabled="historyBusy" aria-label="Refresh history" title="Refresh history">↻</button></div></div>
           <p class="history-error error" x-show="historyOpen && historyError" role="alert" x-text="historyError"></p>
@@ -230,6 +231,41 @@
         <label for="log-file">Choose a log file</label><input id="log-file" type="file" accept=".jsonl,.ndjson,.json,.log,.txt,text/plain" :disabled="running || busy" @change="importFile($event.target.files[0]); $event.target.value = ''">
         <div class="import-actions"><span class="hint" x-text="busy ? 'Loading log…' : 'Or explore the included sample.'"></span><button type="button" class="secondary" id="load-sample" @click="loadSample" :disabled="running || busy">Load sample log</button></div>
       </dialog>
+        <dialog class="planner-dialog" x-ref="planner" aria-labelledby="planner-heading" @cancel.prevent="$refs.planner.close()">
+          <div class="dialog-heading"><div><p class="eyebrow">Partitioned tables</p><h2 id="planner-heading">Plan a partitioned table load</h2></div><button type="button" class="secondary icon-button" @click="$refs.planner.close()" aria-label="Close planner">✕</button></div>
+          <p class="hint">Enter a few facts about the PostgreSQL partitioned table and the machine running molt. Nothing here connects to a database.</p>
+          <form class="planner-form" @submit.prevent="planPartitions()">
+            <label>Schema<input id="plan-schema" x-model="planForm.schema_name" required></label>
+            <label>Partitioned table<input id="plan-parent" x-model="planForm.parent" placeholder="events" required></label>
+            <label>Number of partitions<input id="plan-count" type="number" min="0" x-model.number="planForm.partition_count"></label>
+            <label>Total size (GiB)<input id="plan-total" type="number" min="0" step="any" x-model.number="planForm.total_size_gib"></label>
+            <label>Largest partition (GiB)<input id="plan-largest" type="number" min="0" step="any" x-model.number="planForm.largest_partition_gib"></label>
+            <label>First primary-key column type<input id="plan-pk" x-model="planForm.first_pk_type" placeholder="uuid, bigint, character varying…"></label>
+            <label>Worker vCPU<input id="plan-vcpu" type="number" min="1" x-model.number="planForm.worker_vcpus"></label>
+            <label>Worker memory (GiB)<input id="plan-mem" type="number" min="1" step="any" x-model.number="planForm.worker_memory_gib"></label>
+            <label>Flush size (MiB)<input id="plan-flush" type="number" min="1" x-model.number="planForm.flush_size_mib"></label>
+            <label>Staging bucket<input id="plan-bucket" x-model="planForm.bucket_path"></label>
+            <label class="check-label"><input type="checkbox" id="plan-parent-stats" x-model="planForm.parent_has_stats"> The parent table has statistics</label>
+            <details class="planner-more"><summary>Partition names and recovery</summary>
+              <label>Partition names, one per line (optional)<textarea id="plan-names" rows="3" x-model="planNames" :placeholder="'Defaults to ' + (planForm.parent || 'table') + '_p0, ' + (planForm.parent || 'table') + '_p1, …'"></textarea></label>
+              <label>Partitions that already finished (builds a recovery command)<textarea id="plan-completed" rows="3" x-model="planCompleted"></textarea></label>
+            </details>
+            <div class="planner-actions"><button type="submit" id="plan-submit" :disabled="planBusy" x-text="planBusy ? 'Planning…' : 'Plan load'"></button><span class="error" x-text="planError"></span></div>
+          </form>
+          <section class="planner-results" x-show="plan" x-cloak aria-label="Plan">
+            <header class="planner-strategy"><span class="status-badge" x-text="plan?.strategy === 'per-partition' ? 'Per-partition mode' : 'Flatten mode'"></span><span x-text="plan ? plan.partitions + ' partitions · table concurrency ' + plan.table_concurrency + ' · export concurrency ' + plan.export_concurrency + ' · ~' + plan.estimated_memory_gib + ' GiB worker memory' : ''"></span></header>
+            <ul class="planner-reasons"><template x-for="reason in plan?.reasons || []" :key="reason"><li x-text="reason"></li></template></ul>
+            <h3>Before you start</h3>
+            <ul class="planner-reasons"><template x-for="item in plan?.requirements || []" :key="item"><li x-text="item"></li></template></ul>
+            <h3>Checks</h3>
+            <ul class="planner-checks"><template x-for="check in plan?.checks || []" :key="check.key"><li :class="check.status"><strong x-text="check.title"></strong><span x-text="check.detail"></span></li></template></ul>
+            <template x-if="plan?.strategy === 'per-partition'"><div class="planner-artifact"><div class="artifact-heading"><h3>Transformations file</h3><button type="button" class="secondary" @click="copyCommand(plan.transformations)">Copy</button></div><pre x-text="plan.transformations"></pre></div></template>
+            <template x-for="item in plan?.commands || []" :key="item.kind"><div class="planner-artifact"><div class="artifact-heading"><h3 x-text="item.title"></h3><button type="button" class="secondary" @click="copyCommand(item.command)">Copy</button></div><pre x-text="item.command"></pre></div></template>
+            <div class="planner-artifact"><div class="artifact-heading"><h3>Pre-check SQL: PostgreSQL source</h3><button type="button" class="secondary" @click="copyCommand(plan?.precheck_sql?.postgres)">Copy</button></div><pre x-text="plan?.precheck_sql?.postgres"></pre></div>
+            <div class="planner-artifact"><div class="artifact-heading"><h3>Pre-check SQL: CockroachDB target</h3><button type="button" class="secondary" @click="copyCommand(plan?.precheck_sql?.cockroachdb)">Copy</button></div><pre x-text="plan?.precheck_sql?.cockroachdb"></pre></div>
+            <div class="planner-actions"><button type="button" id="plan-use" @click="usePlanInWizard()" :disabled="running || busy || !commands.length">Use in a new run</button><span class="hint" x-text="copyMessage"></span></div>
+          </section>
+        </dialog>
         <dialog class="wizard" x-ref="wizard" aria-labelledby="wizard-title" @cancel.prevent="closeWizard">
           <div class="wizard-header"><div><p class="eyebrow">New run</p><h2 id="wizard-title">Configure molt</h2></div><button type="button" class="secondary" @click="closeWizard" :disabled="busy" aria-label="Close wizard">✕</button></div>
           <div class="wizard-banner" x-show="wizardError || busy || prunedOptions.length" x-cloak :class="wizardError ? 'error-banner' : 'info-banner'" :role="wizardError ? 'alert' : 'status'" aria-live="polite" aria-atomic="true">
