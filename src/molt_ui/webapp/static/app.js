@@ -16,6 +16,10 @@ document.addEventListener('alpine:init', () => {
     sourceKind: '',
     previousLogLevel: 'info',
     overviewView: 'details',
+    plan: null, planBusy: false, planError: '', planNames: '', planCompleted: '',
+    planForm: {schema_name: 'public', parent: '', partition_count: 0, total_size_gib: 0, largest_partition_gib: 0,
+      first_pk_type: '', parent_has_stats: false, worker_vcpus: 16, worker_memory_gib: 64, flush_size_mib: 128,
+      bucket_path: 's3://<bucket>/<prefix>/'},
 
     get reviewingHistory() { return Boolean(this.selectedRecord); },
     get displayedRecord() { return this.reviewingHistory ? this.selectedRecord : this.job?.record; },
@@ -321,6 +325,28 @@ document.addEventListener('alpine:init', () => {
         }
       }
       return lines.join(' \\\n  ');
+    },
+    openPlanner() { this.planError = ''; this.$refs.planner.showModal(); },
+    async planPartitions() {
+      this.planBusy = true; this.planError = '';
+      const lines = text => text.split(/\s+/).map(item => item.trim()).filter(Boolean);
+      try {
+        this.plan = await this.request('/api/partition-plan', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({...this.planForm, partition_names: lines(this.planNames), completed_partitions: lines(this.planCompleted)}),
+        });
+      } catch (error) { this.planError = error.message; }
+      finally { this.planBusy = false; }
+    },
+    usePlanInWizard() {
+      const definition = this.commands.find(item => item.id === 'fetch');
+      if (!definition || !this.plan) return;
+      const known = new Set(definition.options.map(option => option.name));
+      const values = Object.fromEntries(Object.entries(this.values).filter(([name]) => ['source', 'target', 'bucket-path'].includes(name)));
+      for (const [name, value] of Object.entries(this.plan.wizard_options)) if (known.has(name)) values[name] = value;
+      this.command = 'fetch'; this.values = values; this.sourceKind = 'postgres';
+      this.$refs.planner.close();
+      this.openWizard();
     },
     async copyCommand(text) {
       try { await navigator.clipboard.writeText(text); this.copyMessage = 'Copied'; }

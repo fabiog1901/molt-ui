@@ -168,3 +168,32 @@ class TableProgress(BaseModel):
             "status": status,
             "phase": self.phase,
         }
+
+
+class PlanCheck(ImmutableModel):
+    key: str
+    status: Literal["pass", "warn", "fail"]
+    title: str
+    detail: str
+
+
+class PlanCommand(ImmutableModel):
+    kind: Literal["calibration", "full", "recovery"]
+    title: str
+    command: str
+
+
+class PartitionPlan(ImmutableModel):
+    strategy: Literal["per-partition", "flatten"]
+    partitions: int
+    reasons: tuple[str, ...]
+    requirements: tuple[str, ...]
+    table_concurrency: int
+    export_concurrency: int
+    estimated_memory_gib: float
+    checks: tuple[PlanCheck, ...]
+    table_filter: str
+    transformations: str
+    commands: tuple[PlanCommand, ...]
+    precheck_sql: dict[str, str]
+    wizard_options: dict[str, StrictStr | StrictBool]

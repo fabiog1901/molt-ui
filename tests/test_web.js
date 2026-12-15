@@ -1037,3 +1037,23 @@ test('saved flags missing from the catalog produce a clear error before opening 
   assert.equal(app.values.source, 'draft');
   assert.equal(calls.length, 0);
 });
+
+test('partition plans fill the fetch wizard with only the options this molt version knows', async () => {
+  const plan = { strategy: 'per-partition', wizard_options: { 'table-filter': '^events_p[0-9]+$', 'table-concurrency': '4', 'require-empty-target': true, 'not-in-catalog': 'x' } };
+  const {app, calls} = createApp([{ body: plan }]);
+  let opened = 0, closed = 0;
+  app.commands = [{ id: 'fetch', options: [{ name: 'source', kind: 'string' }, { name: 'table-filter', kind: 'string' }, { name: 'table-concurrency', kind: 'int' }, { name: 'require-empty-target', kind: 'bool' }] }];
+  app.values = { source: 'postgres://example', 'table-concurrency': '9', other: 'dropped' };
+  app.$refs = { planner: { close: () => { closed++; } } };
+  app.openWizard = () => { opened++; };
+  app.planForm.parent = 'events'; app.planForm.partition_count = 256;
+  app.planNames = ''; app.planCompleted = 'events_p0\nevents_p1';
+  await app.planPartitions();
+  const sent = JSON.parse(calls[0].options.body);
+  assert.equal(calls[0].path, '/api/partition-plan');
+  assert.deepEqual(sent.completed_partitions, ['events_p0', 'events_p1']);
+  app.usePlanInWizard();
+  assert.equal(app.command, 'fetch');
+  assert.deepEqual({...app.values}, { source: 'postgres://example', 'table-filter': '^events_p[0-9]+$', 'table-concurrency': '4', 'require-empty-target': true });
+  assert.equal(opened, 1); assert.equal(closed, 1);
+});
